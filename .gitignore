@@ -1,0 +1,6 @@
+# Crash dumps hold process memory (environment variables, paths, keys). Never commit them.
+*.dmp
+crashes/
+
+/vic3-crash-analyzer
+*.exe
