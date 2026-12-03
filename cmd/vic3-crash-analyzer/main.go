@@ -69,9 +69,10 @@ func run(w io.Writer, folders []string, gameDir, workshopDir, modDir string) err
 	}
 
 	indexes := map[string]*modindex.Index{} // one per distinct mod list
+	cache := modindex.NewCache(cacheDir())
 	bySignature := map[string][]string{}
 	for _, f := range folders {
-		sig, err := analyzeFolder(w, f, gameDir, []string{modDir, workshopDir}, indexes)
+		sig, err := analyzeFolder(w, f, gameDir, []string{modDir, workshopDir}, indexes, cache)
 		if err != nil {
 			fmt.Fprintf(w, "%s: %v\n\n", filepath.Base(f), err)
 			continue
@@ -93,7 +94,16 @@ func run(w io.Writer, folders []string, gameDir, workshopDir, modDir string) err
 	return nil
 }
 
-func analyzeFolder(w io.Writer, folder, gameDir string, modRoots []string, indexes map[string]*modindex.Index) (string, error) {
+// cacheDir is where mod indexes are kept between runs; "" if the system has no cache folder.
+func cacheDir() string {
+	d, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(d, "vic3-crash-analyzer")
+}
+
+func analyzeFolder(w io.Writer, folder, gameDir string, modRoots []string, indexes map[string]*modindex.Index, cache *modindex.Cache) (string, error) {
 	meta, err := crashinfo.Load(filepath.Join(folder, "meta.yml"))
 	if err != nil {
 		return "", err
@@ -106,7 +116,8 @@ func analyzeFolder(w io.Writer, folder, gameDir string, modRoots []string, index
 	key := strings.Join(meta.Mods, "\x00")
 	ix := indexes[key]
 	if ix == nil {
-		ix = modindex.Build(gameDir, mods)
+		fmt.Fprintf(os.Stderr, "Indexing the base game and %d mods (the first run is the slowest)...\n", len(mods))
+		ix = modindex.Build(gameDir, mods, cache)
 		indexes[key] = ix
 	}
 	r, err := analyze.Run(d, ix)

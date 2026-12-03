@@ -86,32 +86,71 @@ func TestLocateAndBuild(t *testing.T) {
 		t.Errorf("missing = %q", missing)
 	}
 
-	ix := Build(game, mods)
-	checks := map[string][]int{
-		"building_a": ix.Defined("building_a"),
-		"pm_one":     ix.Defined("pm_one"),
-		"law_a":      ix.Defined("law_a"),
-		"law_window": ix.Defined("law_window"),
-		"com_bar_":   ix.DefinedWithPrefix("com_bar_"),
-		"dds":        ix.File("MOD2_ART.dds"),
-	}
-	want := map[string][]int{
-		"building_a": {0, 1},
-		"pm_one":     {1},
-		"law_a":      {0},
-		"law_window": {0},
-		"com_bar_":   {1},
-		"dds":        {2},
-	}
-	for k, w := range want {
-		if !slices.Equal(checks[k], w) {
-			t.Errorf("%s: sources %v, want %v", k, checks[k], w)
+	cacheDir := t.TempDir()
+	runs := []struct {
+		name  string
+		cache *Cache
+	}{{"no cache", nil}, {"first cached run", NewCache(cacheDir)}, {"loaded from disk", NewCache(cacheDir)}}
+	for _, run := range runs {
+		ix := Build(game, mods, run.cache)
+		checks := map[string][]int{
+			"building_a": ix.Defined("building_a"),
+			"pm_one":     ix.Defined("pm_one"),
+			"law_a":      ix.Defined("law_a"),
+			"law_window": ix.Defined("law_window"),
+			"com_bar_":   ix.DefinedWithPrefix("com_bar_"),
+			"dds":        ix.File("MOD2_ART.dds"),
+		}
+		want := map[string][]int{
+			"building_a": {0, 1},
+			"pm_one":     {1},
+			"law_a":      {0},
+			"law_window": {0},
+			"com_bar_":   {1},
+			"dds":        {2},
+		}
+		for k, w := range want {
+			if !slices.Equal(checks[k], w) {
+				t.Errorf("%s: %s: sources %v, want %v", run.name, k, checks[k], w)
+			}
+		}
+		if ix.Defined("law_fr_only") != nil {
+			t.Errorf("%s: non-English localization was indexed", run.name)
+		}
+		if !ix.GUIWord("GetName") || ix.GUIWord("window") {
+			t.Errorf("%s: GUI words should come from [bindings] only", run.name)
 		}
 	}
-	if ix.Defined("law_fr_only") != nil {
-		t.Error("non-English localization was indexed")
+}
+
+func TestCacheRereadsOnlyChangedSources(t *testing.T) {
+	tmp := t.TempDir()
+	game, mod := filepath.Join(tmp, "game"), filepath.Join(tmp, "mod")
+	writeTree(t, game, map[string]string{"common/b.txt": "building_a = {\n}\n"})
+	writeTree(t, mod, map[string]string{"common/pm.txt": "pm_old = {\n}\n"})
+	pm := filepath.Join(mod, "common", "pm.txt")
+	mods := []Source{{Name: "Mod", Dir: mod}}
+	cacheDir := t.TempDir()
+	if Build(game, mods, NewCache(cacheDir)).Defined("pm_old") == nil {
+		t.Fatal("pm_old not indexed")
 	}
-	if !ix.GUIWord("GetName") || ix.GUIWord("window") {
-		t.Error("GUI words should come from [bindings] only")
+
+	// Same size and modification time hide this edit from the fingerprint, so still seeing
+	// pm_old proves the index came from the cache and the mod was not read again.
+	info, err := os.Stat(pm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, mod, map[string]string{"common/pm.txt": "pm_new = {\n}\n"})
+	if err := os.Chtimes(pm, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if ix := Build(game, mods, NewCache(cacheDir)); ix.Defined("pm_old") == nil || ix.Defined("pm_new") != nil {
+		t.Error("unchanged files: the mod was read again instead of loaded from the cache")
+	}
+
+	writeTree(t, mod, map[string]string{"common/pm.txt": "pm_newer = {\n}\n"})
+	if ix := Build(game, mods, NewCache(cacheDir)); ix.Defined("pm_newer") == nil || ix.Defined("pm_old") != nil {
+		t.Error("changed file: the cached index was used instead of reading the mod again")
 	}
 }

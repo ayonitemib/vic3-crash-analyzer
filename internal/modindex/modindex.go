@@ -3,12 +3,20 @@
 package modindex
 
 import (
+	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/gob"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -79,13 +87,14 @@ func NormalizeName(s string) string {
 	return strings.TrimSpace(nonAlnum.ReplaceAllString(s, " "))
 }
 
-// Build indexes the base game and the mods, in load order.
-func Build(gameDir string, mods []Source) *Index {
+// Build indexes the base game and the mods, in load order. Sources already in c are not
+// read again; c may be nil.
+func Build(gameDir string, mods []Source, c *Cache) *Index {
 	sources := append([]Source{{Name: "Victoria 3 (base game)", Dir: gameDir, Vanilla: true}}, mods...)
 	parts := make([]*sourceIndex, len(sources))
 	var wg sync.WaitGroup
 	for i, s := range sources {
-		wg.Go(func() { parts[i] = indexSource(s) })
+		wg.Go(func() { parts[i] = c.index(s) })
 	}
 	wg.Wait()
 
@@ -130,12 +139,119 @@ func (ix *Index) File(name string) []int { return ix.files[strings.ToLower(name)
 // GUIWord reports whether the base game's interface files use this identifier.
 func (ix *Index) GUIWord(w string) bool { return ix.gui[w] }
 
+// Cache keeps each source's index between Build calls and, when it has a folder, between
+// runs. A source is read again only when a file in it was added, removed or changed.
+type Cache struct {
+	dir string
+	mu  sync.Mutex
+	mem map[string]*sourceIndex // by source folder
+}
+
+// NewCache returns a cache that also stores indexes in dir; with dir "" it lasts only as
+// long as the process.
+func NewCache(dir string) *Cache {
+	if dir != "" {
+		os.MkdirAll(dir, 0o755)
+	}
+	return &Cache{dir: dir, mem: map[string]*sourceIndex{}}
+}
+
+// cacheFormat is part of every fingerprint: change it when the parsers change, so indexes
+// cached by an older version are read again.
+const cacheFormat = "1"
+
 type sourceIndex struct {
 	defs, files, gui map[string]bool
 }
 
-func indexSource(s Source) *sourceIndex {
-	si := &sourceIndex{defs: map[string]bool{}, files: map[string]bool{}, gui: map[string]bool{}}
+type cachedSource struct {
+	Defs, Files, GUI []string
+}
+
+type sourceFile struct {
+	path, rel string
+}
+
+func (c *Cache) index(s Source) *sourceIndex {
+	if c == nil {
+		files, _ := listFiles(s)
+		return readSource(s, files)
+	}
+	c.mu.Lock()
+	si := c.mem[s.Dir]
+	c.mu.Unlock()
+	if si != nil {
+		return si
+	}
+	files, fp := listFiles(s)
+	sum := sha256.Sum256([]byte(filepath.Clean(s.Dir)))
+	path := filepath.Join(c.dir, hex.EncodeToString(sum[:16])+".gob")
+	if si = c.load(path, fp); si == nil {
+		si = readSource(s, files)
+		c.save(path, fp, si)
+	}
+	c.mu.Lock()
+	c.mem[s.Dir] = si
+	c.mu.Unlock()
+	return si
+}
+
+func (c *Cache) load(path string, fp []byte) *sourceIndex {
+	if c.dir == "" {
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	dec := gob.NewDecoder(bufio.NewReader(f))
+	var stored []byte
+	var cs cachedSource
+	if dec.Decode(&stored) != nil || !bytes.Equal(stored, fp) || dec.Decode(&cs) != nil {
+		return nil
+	}
+	return &sourceIndex{defs: toSet(cs.Defs), files: toSet(cs.Files), gui: toSet(cs.GUI)}
+}
+
+func (c *Cache) save(path string, fp []byte, si *sourceIndex) {
+	if c.dir == "" {
+		return
+	}
+	tmp, err := os.CreateTemp(c.dir, "*.tmp")
+	if err != nil {
+		return
+	}
+	w := bufio.NewWriter(tmp)
+	enc := gob.NewEncoder(w)
+	cs := cachedSource{
+		Defs:  slices.Collect(maps.Keys(si.defs)),
+		Files: slices.Collect(maps.Keys(si.files)),
+		GUI:   slices.Collect(maps.Keys(si.gui)),
+	}
+	err = errors.Join(enc.Encode(fp), enc.Encode(cs), w.Flush(), tmp.Close())
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+	}
+}
+
+func toSet(xs []string) map[string]bool {
+	m := make(map[string]bool, len(xs))
+	for _, x := range xs {
+		m[x] = true
+	}
+	return m
+}
+
+// listFiles returns the files of a source and a fingerprint of their paths, sizes and
+// modification times.
+func listFiles(s Source) ([]sourceFile, []byte) {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s|%t\n", cacheFormat, s.Vanilla)
+	var files []sourceFile
 	filepath.WalkDir(s.Dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -146,24 +262,37 @@ func indexSource(s Source) *sourceIndex {
 			}
 			return nil
 		}
-		si.files[strings.ToLower(d.Name())] = true
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
 		rel, _ := filepath.Rel(s.Dir, path)
-		rel = strings.ToLower(filepath.ToSlash(rel))
+		fmt.Fprintf(h, "%s|%d|%d\n", rel, info.Size(), info.ModTime().UnixNano())
+		files = append(files, sourceFile{path: path, rel: rel})
+		return nil
+	})
+	return files, h.Sum(nil)
+}
+
+func readSource(s Source, files []sourceFile) *sourceIndex {
+	si := &sourceIndex{defs: map[string]bool{}, files: map[string]bool{}, gui: map[string]bool{}}
+	for _, f := range files {
+		si.files[strings.ToLower(filepath.Base(f.path))] = true
+		rel := strings.ToLower(filepath.ToSlash(f.rel))
 		top, _, _ := strings.Cut(rel, "/")
 		ext := filepath.Ext(rel)
 		switch {
 		case (top == "common" || top == "events") && ext == ".txt":
-			readInto(path, si.defs, topLevelKeys)
+			readInto(f.path, si.defs, topLevelKeys)
 		case top == "gui" && ext == ".gui":
-			readInto(path, si.defs, guiNames)
+			readInto(f.path, si.defs, guiNames)
 			if s.Vanilla {
-				readInto(path, si.gui, bindingIdentifiers)
+				readInto(f.path, si.gui, bindingIdentifiers)
 			}
 		case top == "localization" && ext == ".yml" && strings.Contains(rel, "english"):
-			readInto(path, si.defs, locKeys)
+			readInto(f.path, si.defs, locKeys)
 		}
-		return nil
-	})
+	}
 	return si
 }
 

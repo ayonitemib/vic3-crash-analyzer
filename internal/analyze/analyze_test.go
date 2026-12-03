@@ -55,7 +55,7 @@ func testIndex(t *testing.T) *modindex.Index {
 	return modindex.Build(filepath.Join(tmp, "game"), []modindex.Source{
 		{Name: "Mod One", Dir: filepath.Join(tmp, "one")},
 		{Name: "Mod Two", Dir: filepath.Join(tmp, "two")},
-	})
+	}, nil)
 }
 
 func dump(t *testing.T, params []uint64, addr uint64, stack ...uint64) *minidump.Dump {
