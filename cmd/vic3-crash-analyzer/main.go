@@ -36,8 +36,12 @@ func main() {
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if err := run(os.Stdout, flag.Args(), *gameDir, *workshopDir, *modDir); err != nil {
+	err := run(os.Stdout, flag.Args(), *gameDir, *workshopDir, *modDir)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
+	}
+	waitIfOwnConsole()
+	if err != nil {
 		os.Exit(1)
 	}
 }
