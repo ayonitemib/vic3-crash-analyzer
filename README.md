@@ -52,7 +52,9 @@ override them.
    memory and keeps the ASCII and UTF-16 strings it finds.
 3. **Index the playset.** `internal/modindex` reads the mod list from the crash's `meta.yml`,
    finds each mod's folder by name, and records which mod (or the base game) defines each
-   top-level script key, GUI type, English localization key and file.
+   top-level script key, GUI type, English localization key and file. Each mod's index is
+   saved in `%LocalAppData%\vic3-crash-analyzer` (about 10 MB for 200 mods) and reused until
+   one of the mod's files changes, so only the first run reads every mod.
 4. **Rank.** `internal/analyze` matches the stack strings against the index. A file a mod
    ships counts twice as much as a key it defines; evidence that several mods share is split
    between them, and a key that overrides the base game counts half.
