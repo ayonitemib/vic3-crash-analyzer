@@ -26,6 +26,14 @@ Same crash site in several dumps (likely one bug):
 
 ## Usage
 
+Download the zip from [Releases](https://github.com/ayonitemib/vic3-crash-analyzer/releases/latest),
+unzip it and double-click `vic3-crash-analyzer.exe`. It reads every crash in
+`Documents/Paradox Interactive/Victoria 3/crashes` and keeps the window open until you press
+Enter. The program isn't code-signed, so Windows may say it "protected your PC": choose
+**More info**, then **Run anyway**.
+
+From a terminal:
+
 ```sh
 vic3-crash-analyzer                      # every folder in Documents/Paradox Interactive/Victoria 3/crashes
 vic3-crash-analyzer path/to/crash-folder # one crash
