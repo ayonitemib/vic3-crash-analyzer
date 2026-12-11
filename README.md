@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.svg" width="128" alt="vic3-crash-analyzer logo"></p>
+
 # vic3-crash-analyzer
 
 Points at the mods involved in a Victoria 3 crash.

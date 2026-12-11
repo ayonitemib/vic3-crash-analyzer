@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="52" fill="#1f2a44"/>
+  <!-- magnifier handle, with a darker grip -->
+  <line x1="169.4" y1="169.4" x2="220" y2="220" stroke="#c9a227" stroke-width="26" stroke-linecap="round"/>
+  <line x1="192.2" y1="192.2" x2="220" y2="220" stroke="#8f6f14" stroke-width="26" stroke-linecap="round"/>
+  <circle cx="110" cy="110" r="76" fill="#2b3a5c" stroke="#c9a227" stroke-width="16"/>
+  <!-- the cracked mod: a puzzle piece with a 60x60 body centred on the lens -->
+  <g transform="translate(110 110) scale(1.3)">
+    <path d="M-30,-30 L-6,-30 C-5,-32.5 -7,-32.5 -7,-35 A9,9 0 1 1 7,-35 C7,-32.5 5,-32.5 6,-30 L30,-30
+             L30,-6 C32.5,-5 32.5,-7 35,-7 A9,9 0 1 1 35,7 C32.5,7 32.5,5 30,6 L30,30 L-30,30 Z"
+          fill="#f3e9d2" stroke-linejoin="round"/>
+    <polyline points="-17,-30 -5,-15 -14,-6 3,7 -5,14 11,30" fill="none" stroke="#c0392b"
+              stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+  <path d="M56.8,94.8 A55.5,55.5 0 0 1 94.8,56.8" fill="none" stroke="#ffffff" stroke-opacity=".28"
+        stroke-width="5.3" stroke-linecap="round"/>
+</svg>
